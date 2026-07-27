@@ -1,0 +1,14 @@
+{
+  "name": "district-ticket-alert",
+  "version": "1.0.0",
+  "description": "Notify when Spider-Man tickets open at INOX Marina Mall OMR",
+  "main": "check-tickets.js",
+  "scripts": {
+    "start": "node check-tickets.js",
+    "test": "node check-tickets.js"
+  },
+  "dependencies": {
+    "playwright": "^1.45.0",
+    "form-data": "^4.0.0"
+  }
+}
