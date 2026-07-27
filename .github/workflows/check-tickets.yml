@@ -1,4 +1,4 @@
-name: District Ticket Checker
+name: Movie Ticket Bot
 
 on:
   schedule:
