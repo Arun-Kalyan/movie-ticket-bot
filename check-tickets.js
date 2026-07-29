@@ -148,6 +148,11 @@ async function checkTickets() {
     const pageTextLower = pageText.toLowerCase();
     const results       = [];
 
+    // DEBUG — dump first 3000 chars of page text so we can see what District shows
+    console.log("📄 Page text sample (first 3000 chars):");
+    console.log(pageText.slice(0, 3000));
+    console.log("--- end sample ---");
+
     for (const theatre of CONFIG.TARGET_THEATRES) {
       if (!pageTextLower.includes(theatre.toLowerCase())) {
         console.log(`ℹ️  "${theatre}" — not listed yet`);
@@ -164,7 +169,7 @@ async function checkTickets() {
             el.textContent.toLowerCase().includes(theatreName.toLowerCase())
           ) {
             let parent = el.parentElement;
-            for (let i = 0; i < 8; i++) {
+            for (let i = 0; i < 15; i++) {  // increased from 8 to 15
               if (!parent) break;
               const cardText = parent.textContent || "";
               if (/\d{1,2}:\d{2}\s*(AM|PM)/i.test(cardText)) {
@@ -199,6 +204,54 @@ async function checkTickets() {
     await browser.close();
     return [];
   }
+}
+
+// ── Disable workflow via GitHub API ─────────────────────────────────────────
+async function disableWorkflow() {
+  const token    = process.env.GITHUB_TOKEN;
+  const repo     = process.env.GITHUB_REPOSITORY;       // e.g. "Arun-Kalyan/district-ticket-alert"
+  const workflow = process.env.GITHUB_WORKFLOW_REF;     // e.g. ".github/workflows/check-tickets.yml"
+
+  if (!token || !repo) {
+    console.log("⚠️  GITHUB_TOKEN or GITHUB_REPOSITORY not set — can't auto-disable workflow.");
+    console.log("   Manually disable it in GitHub Actions to stop further runs.");
+    return;
+  }
+
+  // Extract just the workflow filename from the full ref
+  const workflowFile = "check-tickets.yml";
+  const url = `/repos/${repo}/actions/workflows/${workflowFile}/disable`;
+
+  console.log("🔒 Disabling workflow via GitHub API...");
+
+  return new Promise((resolve) => {
+    const options = {
+      hostname: "api.github.com",
+      path:     url,
+      method:   "PUT",
+      headers:  {
+        "Authorization": "Bearer " + token,
+        "Accept":        "application/vnd.github+json",
+        "User-Agent":    "district-ticket-alert-bot",
+        "Content-Length": 0,
+      },
+    };
+
+    const req = https.request(options, (res) => {
+      console.log("🔒 Disable workflow response status:", res.statusCode);
+      if (res.statusCode === 204) {
+        console.log("✅ Workflow disabled! No more runs until you re-enable it.");
+      } else {
+        console.log("⚠️  Unexpected status — check GitHub Actions manually.");
+      }
+      resolve();
+    });
+    req.on("error", (e) => {
+      console.error("❌ Failed to disable workflow:", e.message);
+      resolve(); // don't crash — alert was already sent
+    });
+    req.end();
+  });
 }
 
 // ── Test mode ────────────────────────────
@@ -292,7 +345,10 @@ async function main() {
       await sendTelegram(alertText);
     }
 
-    console.log("🎉 Alert sent! Exiting.");
+    // Disable this workflow so it stops running after first alert
+    await disableWorkflow();
+
+    console.log("🎉 Alert sent! Bot disabled. Exiting.");
     process.exit(0);
 
   } else {
