@@ -145,46 +145,66 @@ async function checkTickets() {
     await page.goto(CONFIG.MOVIE_URL, { waitUntil: "networkidle", timeout: 45000 });
     await page.waitForTimeout(5000);
 
+    // Scroll to bottom repeatedly to trigger lazy loading of all theatres
+    console.log("📜 Scrolling to load all theatres...");
+    let lastHeight = 0;
+    for (let i = 0; i < 20; i++) {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForTimeout(1500);
+      const newHeight = await page.evaluate(() => document.body.scrollHeight);
+      if (newHeight === lastHeight) break; // no more content loading
+      lastHeight = newHeight;
+      console.log(`  → Scroll ${i + 1}: height ${newHeight}px`);
+    }
+    console.log("✅ Finished scrolling");
+
     const results = [];
 
     for (const [keyword, displayName] of CONFIG.TARGET_THEATRES) {
-      // Find the theatre card using keyword, extract only its show times
       const result = await page.evaluate((kw) => {
-        const allEls = Array.from(document.querySelectorAll("*"));
+        // Find ALL text nodes containing the keyword
+        const walker = document.createTreeWalker(
+          document.body,
+          NodeFilter.SHOW_TEXT,
+          null
+        );
 
-        // Step 1: Find element that contains the keyword
-        let theatreEl = null;
-        for (const el of allEls) {
-          if (
-            el.children.length === 0 &&
-            el.textContent &&
-            el.textContent.toLowerCase().includes(kw.toLowerCase())
-          ) {
-            theatreEl = el;
+        let theatreNode = null;
+        let node;
+        while ((node = walker.nextNode())) {
+          if (node.textContent.toLowerCase().includes(kw.toLowerCase())) {
+            theatreNode = node;
             break;
           }
         }
-        if (!theatreEl) return { found: false, times: "" };
+        if (!theatreNode) return { found: false, times: "" };
 
-        // Step 2: Walk UP — find smallest container that has show times
-        let card = theatreEl.parentElement;
-        let lastGoodCard = null;
-        for (let i = 0; i < 12; i++) {
-          if (!card) break;
-          const timeMatches = (card.textContent || "").match(/\d{1,2}:\d{2}\s*(AM|PM)/gi) || [];
-          if (timeMatches.length > 0) {
-            lastGoodCard = { card, times: timeMatches };
-            break; // stop at FIRST (smallest) container that has times — that's this theatre's card
+        // Walk UP from the text node to find the theatre card
+        // The card is the ancestor that contains show times but is SMALLER
+        // than the full list — we detect this by checking if a parent
+        // has significantly more times than its child
+        let el = theatreNode.parentElement;
+        let cardEl = null;
+
+        for (let i = 0; i < 20; i++) {
+          if (!el || !el.parentElement) break;
+          const myTimes = (el.textContent || "").match(/\d{1,2}:\d{2}\s*(AM|PM)/gi) || [];
+          const parentTimes = (el.parentElement.textContent || "").match(/\d{1,2}:\d{2}\s*(AM|PM)/gi) || [];
+
+          if (myTimes.length > 0) {
+            cardEl = el;
+            // If parent has significantly more times, we found the card boundary
+            if (parentTimes.length > myTimes.length + 5) break;
           }
-          card = card.parentElement;
+          el = el.parentElement;
         }
 
-        if (!lastGoodCard) return { found: true, times: "" };
+        if (!cardEl) return { found: true, times: "" };
 
-        const uniqueTimes = [...new Set(lastGoodCard.times)];
-        const cardText = lastGoodCard.card.textContent || "";
-        const format = /PXL/i.test(cardText) ? " [PXL]" : /IMAX/i.test(cardText) ? " [IMAX]" : "";
-        return { found: true, times: uniqueTimes.join(", ") + format };
+        const times = (cardEl.textContent || "").match(/\d{1,2}:\d{2}\s*(AM|PM)/gi) || [];
+        const uniqueTimes = [...new Set(times)];
+        const format = /PXL/i.test(cardEl.textContent) ? " [PXL]" : /IMAX/i.test(cardEl.textContent) ? " [IMAX]" : "";
+        return { found: true, times: uniqueTimes.slice(0, 8).join(", ") + format };
       }, keyword);
 
       if (!result.found) {
