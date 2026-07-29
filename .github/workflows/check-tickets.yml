@@ -1,4 +1,4 @@
-name: Movie Ticket Bot
+name: District Ticket Checker
 
 on:
   schedule:
@@ -30,4 +30,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TEST_MODE: ${{ secrets.TEST_MODE }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}        # built-in, no setup needed
+          GITHUB_REPOSITORY: ${{ github.repository }}      # e.g. Arun-Kalyan/district-ticket-alert
+          GITHUB_WORKFLOW_REF: ${{ github.workflow_ref }}
         run: node check-tickets.js
