@@ -17,7 +17,7 @@ const CONFIG = {
     ["Marina Mall",    "INOX The Marina Mall OMR"],
     ["Phoenix Market", "INOX Phoenix Market City"],
     ["Palazzo",        "PVR Palazzo"],
-    ["PVR Escape",     "PVR Escape"],
+    ["Escape",         "HDFC Millennia PVR Escape"],
     ["VR Mall",        "PVR VR Mall, Anna Nagar"],
   ],
 
