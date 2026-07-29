@@ -144,56 +144,65 @@ async function checkTickets() {
     await page.goto(CONFIG.MOVIE_URL, { waitUntil: "networkidle", timeout: 45000 });
     await page.waitForTimeout(5000);
 
-    const pageText      = await page.innerText("body");
-    const pageTextLower = pageText.toLowerCase();
-    const results       = [];
+    const results = [];
 
-    // DEBUG — dump first 3000 chars of page text so we can see what District shows
-    console.log("📄 Page text sample (first 3000 chars):");
-    console.log(pageText.slice(0, 3000));
-    console.log("--- end sample ---");
+    // DEBUG — print all text on page to see exact theatre names
+    const fullText = await page.innerText("body");
+    console.log("📄 PAGE TEXT:");
+    console.log(fullText.slice(0, 5000));
+    console.log("--- end ---");
 
     for (const theatre of CONFIG.TARGET_THEATRES) {
-      if (!pageTextLower.includes(theatre.toLowerCase())) {
-        console.log(`ℹ️  "${theatre}" — not listed yet`);
-        continue;
-      }
+      // For each theatre, find its card and extract ONLY its show times
+      const result = await page.evaluate((theatreName) => {
+        const allEls = Array.from(document.querySelectorAll("*"));
 
-      console.log(`✅ "${theatre}" found! Checking show times...`);
-
-      const hasShowTimes = await page.evaluate((theatreName) => {
-        for (const el of Array.from(document.querySelectorAll("*"))) {
+        // Step 1: Find the theatre name element
+        let theatreEl = null;
+        for (const el of allEls) {
           if (
-            el.children.length < 5 &&
+            el.children.length === 0 &&
             el.textContent &&
-            el.textContent.toLowerCase().includes(theatreName.toLowerCase())
+            el.textContent.trim().toLowerCase().includes(theatreName.toLowerCase())
           ) {
-            let parent = el.parentElement;
-            for (let i = 0; i < 15; i++) {  // increased from 8 to 15
-              if (!parent) break;
-              const cardText = parent.textContent || "";
-              if (/\d{1,2}:\d{2}\s*(AM|PM)/i.test(cardText)) {
-                const times  = cardText.match(/\d{1,2}:\d{2}\s*(AM|PM)/gi) || [];
-                const format = /PXL/i.test(cardText) ? " [PXL]" : /IMAX/i.test(cardText) ? " [IMAX]" : "";
-                return { found: true, times: [...new Set(times)].join(", ") + format };
-              }
-              parent = parent.parentElement;
-            }
+            theatreEl = el;
+            break;
           }
         }
-        return { found: false, times: "" };
+        if (!theatreEl) return { found: false, times: "" };
+
+        // Step 2: Walk UP to find the theatre card container
+        // The card should contain times BUT stop before it grows too large
+        // (which would include other theatres)
+        let card = theatreEl.parentElement;
+        let lastGoodCard = null;
+        for (let i = 0; i < 12; i++) {
+          if (!card) break;
+          const text = card.textContent || "";
+          const timeMatches = text.match(/\d{1,2}:\d{2}\s*(AM|PM)/gi) || [];
+          if (timeMatches.length > 0 && timeMatches.length < 20) {
+            // Found times, but not too many (< 20 means it is this theatre's card)
+            lastGoodCard = { card, times: timeMatches };
+          }
+          card = card.parentElement;
+        }
+
+        if (!lastGoodCard) return { found: true, times: "" };
+
+        const uniqueTimes = [...new Set(lastGoodCard.times)];
+        const cardText = lastGoodCard.card.textContent || "";
+        const format = /PXL/i.test(cardText) ? " [PXL]" : /IMAX/i.test(cardText) ? " [IMAX]" : "";
+        return { found: true, times: uniqueTimes.join(", ") + format };
       }, theatre);
 
-      if (hasShowTimes.found) {
-        console.log(`🎟️  Shows: ${hasShowTimes.times}`);
-        results.push({ theatre, times: hasShowTimes.times });
+      if (!result.found) {
+        console.log(`ℹ️  "${theatre}" — not listed yet`);
+      } else if (!result.times) {
+        console.log(`ℹ️  "${theatre}" — listed but no bookable shows yet`);
       } else {
-        console.log(`ℹ️  "${theatre}" listed but no show times yet`);
+        console.log(`🎟️  "${theatre}" — Shows: ${result.times}`);
+        results.push({ theatre, times: result.times });
       }
-    }
-
-    if (results.length > 0) {
-      await takeTargetedScreenshot(page, results[0].theatre);
     }
 
     await browser.close();
@@ -326,24 +335,24 @@ async function main() {
   const openTheatres = await checkTickets();
 
   if (openTheatres.length > 0) {
+    // Build clean theatre lines — only theatres that have bookable shows
     const theatreLines = openTheatres
-      .map((t) => `🎭 <b>${t.theatre}</b>\n   🕐 Shows: ${t.times}`)
+      .map((t) => {
+        // Show only first 4 show times to keep message short
+        const topTimes = t.times.split(", ").slice(0, 4).join(", ");
+        const extra = t.times.split(", ").length > 4 ? " & more" : "";
+        return `🎭 <b>${t.theatre}</b>\n🕐 ${topTimes}${extra}`;
+      })
       .join("\n\n");
 
     const alertText =
-      `🚨 <b>TICKETS ARE NOW OPEN!</b> 🚨\n\n` +
-      `🎬 <b>Spider-Man: Brand New Day</b>\n` +
-      `📅 <b>${CONFIG.TARGET_DATE}</b>\n\n` +
+      `🚨 <b>TICKETS NOW OPEN!</b>\n` +
+      `🎬 Spider-Man: Brand New Day\n` +
+      `📅 August 1, 2026\n\n` +
       `${theatreLines}\n\n` +
-      `👉 <b>Book NOW:</b>\n` +
-      `https://www.district.in/movies/spider-man-brand-new-day-movie-tickets-in-chennai-MV194537?fromdate=2026-08-01\n\n` +
-      `⚡ Hurry — seats fill up fast!`;
+      `👉 Book: https://www.district.in/movies/spider-man-brand-new-day-movie-tickets-in-chennai-MV194537?fromdate=2026-08-01`;
 
-    if (fs.existsSync(CONFIG.SCREENSHOT_PATH)) {
-      await sendTelegramPhoto(CONFIG.SCREENSHOT_PATH, alertText);
-    } else {
-      await sendTelegram(alertText);
-    }
+    await sendTelegram(alertText);
 
     // Disable this workflow so it stops running after first alert
     await disableWorkflow();
