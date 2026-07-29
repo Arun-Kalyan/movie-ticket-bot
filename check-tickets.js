@@ -145,35 +145,20 @@ async function checkTickets() {
     await page.goto(CONFIG.MOVIE_URL, { waitUntil: "networkidle", timeout: 45000 });
     await page.waitForTimeout(5000);
 
-    // Scroll to bottom repeatedly to trigger lazy loading of all theatres
+    // Scroll like a real user — press Page Down repeatedly
     console.log("📜 Scrolling to load all theatres...");
-    let lastHeight = 0;
-    for (let i = 0; i < 25; i++) {
-      await page.evaluate(() => {
-        // Try scrolling every possible scrollable container
-        window.scrollTo(0, document.body.scrollHeight);
-        document.body.scrollTop = document.body.scrollHeight;
-        document.documentElement.scrollTop = document.documentElement.scrollHeight;
-        // Also scroll any tall inner div (District uses a scrollable container)
-        const divs = Array.from(document.querySelectorAll("div"));
-        divs.forEach(d => {
-          if (d.scrollHeight > d.clientHeight + 100) {
-            d.scrollTop = d.scrollHeight;
-          }
-        });
-      });
-      await page.waitForTimeout(2000);
-      const newHeight = await page.evaluate(() => Math.max(
-        document.body.scrollHeight,
-        document.documentElement.scrollHeight,
-        ...Array.from(document.querySelectorAll("div")).map(d => d.scrollHeight)
-      ));
-      if (newHeight === lastHeight) {
-        console.log(`  → No change at scroll ${i + 1}, done.`);
+    await page.click("body"); // focus the page first
+    let lastText = "";
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press("End");
+      await page.waitForTimeout(1500);
+      const currentText = await page.innerText("body");
+      if (currentText === lastText) {
+        console.log(`  → No new content at press ${i + 1}, done.`);
         break;
       }
-      lastHeight = newHeight;
-      console.log(`  → Scroll ${i + 1}: max height ${newHeight}px`);
+      lastText = currentText;
+      console.log(`  → Press ${i + 1}: page text length ${currentText.length} chars`);
     }
     console.log("✅ Finished scrolling");
 
