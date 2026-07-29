@@ -10,7 +10,7 @@ const CONFIG = {
   TELEGRAM_CHAT_ID:   process.env.TELEGRAM_CHAT_ID || "-1004388873782",
 
   MOVIE_URL:
-    "https://www.district.in/spider-man-brand-new-day-movie-tickets-in-chennai-MV194537?fromdate=2026-08-01",
+    "https://www.district.in/movies/spider-man-brand-new-day-movie-tickets-in-chennai-MV194537?fromdate=2026-08-01",
 
   TARGET_THEATRES: [
     "INOX The Marina Mall OMR, Egatoor, Chennai",
@@ -336,7 +336,7 @@ async function main() {
       `📅 <b>${CONFIG.TARGET_DATE}</b>\n\n` +
       `${theatreLines}\n\n` +
       `👉 <b>Book NOW:</b>\n` +
-      `https://www.district.in/spider-man-brand-new-day-movie-tickets-in-chennai-MV194537?fromdate=2026-08-01\n\n` +
+      `https://www.district.in/movies/spider-man-brand-new-day-movie-tickets-in-chennai-MV194537?fromdate=2026-08-01\n\n` +
       `⚡ Hurry — seats fill up fast!`;
 
     if (fs.existsSync(CONFIG.SCREENSHOT_PATH)) {
