@@ -12,12 +12,13 @@ const CONFIG = {
   MOVIE_URL:
     "https://www.district.in/movies/spider-man-brand-new-day-movie-tickets-in-chennai-MV194537?fromdate=2026-08-01",
 
+  // Each entry: [search keyword, display name]
   TARGET_THEATRES: [
-    "INOX The Marina Mall OMR, Egatoor, Chennai",
-    "INOX Phoenix Market City (formerly Jazz Cinemas), Velachery, Chennai",
-    "PVR Palazzo, The Nexus Vijaya Mall, Chennai",
-    "HDFC Millennia PVR Escape-Express Avenue Mall, Chennai",
-    "PVR VR Mall, Anna Nagar, Chennai",
+    ["Marina Mall",    "INOX The Marina Mall OMR"],
+    ["Phoenix Market", "INOX Phoenix Market City"],
+    ["Palazzo",        "PVR Palazzo"],
+    ["PVR Escape",     "PVR Escape"],
+    ["VR Mall",        "PVR VR Mall, Anna Nagar"],
   ],
 
   TARGET_DATE:     "August 1, 2026",
@@ -146,24 +147,18 @@ async function checkTickets() {
 
     const results = [];
 
-    // DEBUG — print all text on page to see exact theatre names
-    const fullText = await page.innerText("body");
-    console.log("📄 PAGE TEXT:");
-    console.log(fullText.slice(0, 5000));
-    console.log("--- end ---");
-
-    for (const theatre of CONFIG.TARGET_THEATRES) {
-      // For each theatre, find its card and extract ONLY its show times
-      const result = await page.evaluate((theatreName) => {
+    for (const [keyword, displayName] of CONFIG.TARGET_THEATRES) {
+      // Find the theatre card using keyword, extract only its show times
+      const result = await page.evaluate((kw) => {
         const allEls = Array.from(document.querySelectorAll("*"));
 
-        // Step 1: Find the theatre name element
+        // Step 1: Find element that contains the keyword
         let theatreEl = null;
         for (const el of allEls) {
           if (
             el.children.length === 0 &&
             el.textContent &&
-            el.textContent.trim().toLowerCase().includes(theatreName.toLowerCase())
+            el.textContent.toLowerCase().includes(kw.toLowerCase())
           ) {
             theatreEl = el;
             break;
@@ -171,18 +166,15 @@ async function checkTickets() {
         }
         if (!theatreEl) return { found: false, times: "" };
 
-        // Step 2: Walk UP to find the theatre card container
-        // The card should contain times BUT stop before it grows too large
-        // (which would include other theatres)
+        // Step 2: Walk UP — find smallest container that has show times
         let card = theatreEl.parentElement;
         let lastGoodCard = null;
         for (let i = 0; i < 12; i++) {
           if (!card) break;
-          const text = card.textContent || "";
-          const timeMatches = text.match(/\d{1,2}:\d{2}\s*(AM|PM)/gi) || [];
-          if (timeMatches.length > 0 && timeMatches.length < 20) {
-            // Found times, but not too many (< 20 means it is this theatre's card)
+          const timeMatches = (card.textContent || "").match(/\d{1,2}:\d{2}\s*(AM|PM)/gi) || [];
+          if (timeMatches.length > 0) {
             lastGoodCard = { card, times: timeMatches };
+            break; // stop at FIRST (smallest) container that has times — that's this theatre's card
           }
           card = card.parentElement;
         }
@@ -193,15 +185,15 @@ async function checkTickets() {
         const cardText = lastGoodCard.card.textContent || "";
         const format = /PXL/i.test(cardText) ? " [PXL]" : /IMAX/i.test(cardText) ? " [IMAX]" : "";
         return { found: true, times: uniqueTimes.join(", ") + format };
-      }, theatre);
+      }, keyword);
 
       if (!result.found) {
-        console.log(`ℹ️  "${theatre}" — not listed yet`);
+        console.log(`ℹ️  "${displayName}" — not listed yet`);
       } else if (!result.times) {
-        console.log(`ℹ️  "${theatre}" — listed but no bookable shows yet`);
+        console.log(`ℹ️  "${displayName}" — listed but no bookable shows yet`);
       } else {
-        console.log(`🎟️  "${theatre}" — Shows: ${result.times}`);
-        results.push({ theatre, times: result.times });
+        console.log(`🎟️  "${displayName}" — Shows: ${result.times}`);
+        results.push({ theatre: displayName, times: result.times });
       }
     }
 
@@ -281,18 +273,18 @@ async function runTestMode() {
     console.log("  → Checking target theatres...");
 
     let matchedTheatre = null;
-    for (const theatre of CONFIG.TARGET_THEATRES) {
-      if (pageText.toLowerCase().includes(theatre.toLowerCase())) {
-        console.log("  ✅ Found: " + theatre);
-        matchedTheatre = theatre;
+    for (const [keyword, displayName] of CONFIG.TARGET_THEATRES) {
+      if (pageText.toLowerCase().includes(keyword.toLowerCase())) {
+        console.log("  ✅ Found: " + displayName);
+        matchedTheatre = { keyword, displayName };
         break;
       } else {
-        console.log("  ℹ️  Not found: " + theatre);
+        console.log("  ℹ️  Not found: " + displayName);
       }
     }
 
     if (matchedTheatre) {
-      await takeTargetedScreenshot(page, matchedTheatre);
+      await takeTargetedScreenshot(page, matchedTheatre.keyword);
     } else {
       console.log("  ⚠️  None of your theatres are showing Jana Nayagan — taking full page screenshot");
       await page.screenshot({ path: CONFIG.SCREENSHOT_PATH, fullPage: true });
@@ -301,7 +293,7 @@ async function runTestMode() {
     await browser.close();
 
     const caption = matchedTheatre
-      ? "TEST MODE: " + matchedTheatre + " is showing Jana Nayagan. Screenshot working!"
+      ? "TEST MODE: " + matchedTheatre.displayName + " is showing Jana Nayagan. Screenshot working!"
       : "TEST MODE: None of your target theatres showing Jana Nayagan today. Screenshot feature still working.";
 
     await sendTelegramPhoto(CONFIG.SCREENSHOT_PATH, caption);
